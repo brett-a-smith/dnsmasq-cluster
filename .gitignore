@@ -7,4 +7,8 @@ src/.copts_*
 contrib/lease-tools/dhcp_lease_time
 contrib/lease-tools/dhcp_release
 contrib/lease-tools/dhcp_release6
+tests/cluster-test
+tests/cluster-daemon-test
+tests/cluster-dhcp-test
+tests/cluster-main.o
 

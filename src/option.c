@@ -202,6 +202,14 @@ struct myoption {
 #define LOPT_SPLIT_RELAY   390
 #define LOPT_LOG_MALLOC    391
 #define LOPT_SANDBOX       392
+#define LOPT_CLUSTER_ROLE 393
+#define LOPT_CLUSTER_LISTEN 394
+#define LOPT_CLUSTER_PEER 395
+#define LOPT_CLUSTER_STATE 396
+#define LOPT_CLUSTER_CONFIG 397
+#define LOPT_CLUSTER_SECRET 398
+#define LOPT_CLUSTER_DNS 399
+#define LOPT_CLUSTER_OVERRIDE 400
 
 #ifdef HAVE_GETOPT_LONG
 static const struct option opts[] =  
@@ -209,6 +217,14 @@ static const struct option opts[] =
 static const struct myoption opts[] = 
 #endif
   { 
+    { "cluster-role", 1, 0, LOPT_CLUSTER_ROLE },
+    { "cluster-listen", 1, 0, LOPT_CLUSTER_LISTEN },
+    { "cluster-peer", 1, 0, LOPT_CLUSTER_PEER },
+    { "cluster-state", 1, 0, LOPT_CLUSTER_STATE },
+    { "cluster-config", 1, 0, LOPT_CLUSTER_CONFIG },
+    { "cluster-secret", 1, 0, LOPT_CLUSTER_SECRET },
+    { "cluster-dns-file", 1, 0, LOPT_CLUSTER_DNS },
+    { "split-brain-override", 0, 0, LOPT_CLUSTER_OVERRIDE },
     { "version", 0, 0, 'v' },
     { "no-hosts", 0, 0, 'h' },
     { "no-poll", 0, 0, 'n' },
@@ -437,6 +453,14 @@ static struct {
   { LOPT_FILTER_RR, ARG_DUP, "<RR-type>", gettext_noop("Don't include resource records of the given type in DNS answers."), NULL },
   { 'F', ARG_DUP, "<ipaddr>,...", gettext_noop("Enable DHCP in the range given with lease duration."), NULL },
   { 'g', ARG_ONE, "<groupname>", gettext_noop("Change to this group after startup (defaults to %s)."), CHGRP },
+  { LOPT_CLUSTER_ROLE, ARG_ONE, "primary|secondary", gettext_noop("Set the local cluster role."), NULL },
+  { LOPT_CLUSTER_LISTEN, ARG_ONE, "IPv4:port", gettext_noop("Set the cluster listener."), NULL },
+  { LOPT_CLUSTER_PEER, ARG_ONE, "IPv4:port", gettext_noop("Set the cluster peer."), NULL },
+  { LOPT_CLUSTER_STATE, ARG_ONE, "<path>", gettext_noop("Set the durable cluster state file."), NULL },
+  { LOPT_CLUSTER_CONFIG, ARG_ONE, "<path>", gettext_noop("Set the primary-owned shared configuration."), NULL },
+  { LOPT_CLUSTER_SECRET, ARG_ONE, "<token>", gettext_noop("Set the cluster control token."), NULL },
+  { LOPT_CLUSTER_DNS, ARG_ONE, "<path>", gettext_noop("Set the local replicated DNS record source."), NULL },
+  { LOPT_CLUSTER_OVERRIDE, ARG_ONE, NULL, gettext_noop("Force standalone primary operation."), NULL },
   { 'G', ARG_DUP, "<hostspec>", gettext_noop("Set address or hostname for a specified machine."), NULL },
   { LOPT_DHCP_HOST, ARG_DUP, "<path>", gettext_noop("Read DHCP host specs from file."), NULL },
   { LOPT_DHCP_OPTS, ARG_DUP, "<path>", gettext_noop("Read DHCP option specs from file."), NULL },
@@ -2088,7 +2112,15 @@ static int one_opt(int option, char *arg, char *errstr, char *gen_err, int comma
       }
   
   switch (option)
-    { 
+    {
+    case LOPT_CLUSTER_ROLE: daemon->cluster_role = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_LISTEN: daemon->cluster_listen = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_PEER: daemon->cluster_peer = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_STATE: daemon->cluster_state = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_CONFIG: daemon->cluster_config = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_SECRET: daemon->cluster_secret = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_DNS: daemon->cluster_dns_file = opt_string_alloc(arg); break;
+    case LOPT_CLUSTER_OVERRIDE: daemon->cluster_override = 1; break;
     case 'C': /* --conf-file */
       {
 	char *file = opt_string_alloc(arg);
@@ -5627,6 +5659,9 @@ static void read_file(char *file, FILE *f, int hard_opt, int from_script)
 	    errmess = _("illegal option");
 	}
 
+      if (!errmess && option == LOPT_CLUSTER_ROLE && !daemon->cluster_bootstrap)
+        daemon->cluster_bootstrap = opt_string_alloc(file);
+
     oops:
       if (errmess)
 	strcpy(daemon->namebuff, errmess);
@@ -6124,6 +6159,10 @@ void read_opts(int argc, char **argv, char *compile_opts)
 
   if (!conf_read)
     one_file(CONFFILE, LOPT_CONF_OPT);
+
+  dnsmasq_cluster_prepare(testmode);
+  if (daemon->cluster_role && daemon->cluster_config)
+    one_file(daemon->cluster_config, 0);
 
   /* Add TXT records if wanted */
 #ifndef NO_ID

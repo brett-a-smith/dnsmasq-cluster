@@ -164,7 +164,7 @@ int main (int argc, char **argv)
     open("/dev/null", O_RDWR); 
   
   /* Close any file descriptors we inherited apart from std{in|out|err} */
-  close_fds(max_fd, -1, -1, -1);
+  close_fds(max_fd, dnsmasq_cluster_fd(0), dnsmasq_cluster_fd(1), -1);
   
 #ifndef HAVE_LINUX_NETWORK
 #  if !(defined(IP_RECVDSTADDR) && defined(IP_RECVIF) && defined(IP_SENDSRCADDR))
@@ -1121,9 +1121,13 @@ int main (int argc, char **argv)
   poll_resolv(1, 0, now);
 #endif
   
+  dnsmasq_cluster_init(now);
   while (1)
     {
       int timeout = fast_retry(now);
+
+      dnsmasq_cluster_tick(now);
+      if (dnsmasq_cluster_enabled() && (timeout == -1 || timeout > 1000)) timeout = 1000;
       
       poll_reset();
       
@@ -2236,6 +2240,9 @@ static void do_tcp_connection(struct listener *listener, time_t now, int slot)
       close(daemon->routefd);
 #endif
 
+      if (dnsmasq_cluster_fd(0) != -1) close(dnsmasq_cluster_fd(0));
+      if (dnsmasq_cluster_fd(1) != -1) close(dnsmasq_cluster_fd(1));
+
       /* Close inherited listening sockets in the child process.
          These are not needed here and holding them prevents the
          parent from re-binding if an interface is removed and
@@ -2377,6 +2384,9 @@ int swap_to_tcp(struct frec *forward, time_t now, int status, struct dns_header 
 	  close(daemon->routefd);
 #endif
 	  
+	  if (dnsmasq_cluster_fd(0) != -1) close(dnsmasq_cluster_fd(0));
+	  if (dnsmasq_cluster_fd(1) != -1) close(dnsmasq_cluster_fd(1));
+
 	  /* Close inherited listening sockets in the child process.
 	     These are not needed here and holding them prevents the
 	     parent from re-binding if an interface is removed and

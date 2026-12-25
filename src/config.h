@@ -125,6 +125,11 @@ HAVE_IPSET
     define this to include the ability to selectively add resolved ip addresses
     to given ipsets.
 
+HAVE_CLUSTER
+    define this for native two-node DHCPv4 and DNS clustering on Linux.
+    Build with COPTS=-DHAVE_CLUSTER to enable the required pthread linkage.
+    See CLUSTERING.md for setup, test coverage and current limits.
+
 HAVE_NFTSET
     define this to include the ability to selectively add resolved ip addresses
     to given nftables sets.
@@ -414,6 +419,11 @@ static char *compile_opts =
 "no-"
 #endif
 "GNU-getopt "
+#ifdef HAVE_CLUSTER
+"cluster "
+#else
+"no-cluster "
+#endif
 #ifdef HAVE_BROKEN_RTC
 "no-RTC "
 #endif

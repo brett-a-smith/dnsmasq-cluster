@@ -1,4 +1,10 @@
 version 2.94
+	Add opt-in native two-node clustering (HAVE_CLUSTER), with primary-owned
+	configuration, peer-accepted DHCPv4 reservations, opposite sequential
+	allocation, durable partition ownership, DNS conflict recovery and
+	explicit split-brain override/promotion. Add C peer, DHCP packet and
+	daemon integration tests. See CLUSTERING.md for setup and current limits.
+
 	Record that CVE-2026-12969 has been allocated to the
 	buffer OOB read in find_soa() which is fixed in git commit
 	14094e88beca519c53151184cc4553656672b54f, released at 2.93.

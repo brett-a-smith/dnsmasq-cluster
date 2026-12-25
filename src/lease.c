@@ -573,6 +573,12 @@ void lease_update_dns(int force)
 #endif
       
       cache_unhash_dhcp();
+      if (dnsmasq_cluster_enabled())
+        {
+          dnsmasq_cluster_cache(dnsmasq_time());
+          dns_dirty = 0;
+          return;
+        }
 
       for (lease = leases; lease; lease = lease->next)
 	{

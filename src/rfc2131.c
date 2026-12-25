@@ -567,6 +567,7 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
       struct dhcp_netid id, bootp_id;
       struct in_addr *logaddr = NULL;
 
+      if (dnsmasq_cluster_enabled()) return 0;
       /* must have a MAC addr for bootp */
       if (mess->htype == 0 || mess->hlen == 0 || (context->flags & CONTEXT_PROXY))
 	return 0;
@@ -1250,6 +1251,8 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
       
       daemon->metrics[METRIC_DHCPDECLINE]++;
       log_packet("DHCPDECLINE", option_ptr(opt, 0), emac, emac_len, iface_name, NULL, daemon->dhcp_buff, mess->xid);
+
+      dnsmasq_cluster_decline(option_addr(opt), mess->chaddr, mess->hlen, mess->htype, clid, clid_len, now);
       
       if (lease && lease->addr.s_addr == option_addr(opt).s_addr)
 	lease_prune(lease, now);
@@ -1278,7 +1281,7 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
 	return 0;
       
       if (lease && lease->addr.s_addr == mess->ciaddr.s_addr)
-	lease_prune(lease, now);
+        { dnsmasq_cluster_release(lease, now); lease_prune(lease, now); }
       else
 	message = _("unknown lease");
 
@@ -1288,6 +1291,9 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
       return 0;
       
     case DHCPDISCOVER:
+      /* A shared lease retains its address; only its owner may extend it
+         while partitioned. Do not offer the client a different local IP. */
+      if (lease && !dnsmasq_cluster_owned(lease->addr)) return 0;
       if (ignore || have_config(config, CONFIG_DISABLE))
 	{
 	  if (option_bool(OPT_QUIET_DHCP))
@@ -1336,11 +1342,14 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
 	  
 	  if (conf.s_addr)
 	    mess->yiaddr = conf;
-	  else if (lease && 
+          else if (dnsmasq_cluster_offer(context, tagif_netid, mess->chaddr, mess->hlen, mess->htype,
+                                         clid, clid_len, now, &mess->yiaddr))
+            { /* Reuse an accepted offer on DHCP retransmission. */ }
+	  else if (lease && dnsmasq_cluster_owned(lease->addr) &&
 		   address_available(context, lease->addr, tagif_netid) && 
 		   !config_find_by_address(daemon->dhcp_conf, lease->addr))
 	    mess->yiaddr = lease->addr;
-	  else if (opt && address_available(context, addr, tagif_netid) && !lease_find_by_addr(addr) && 
+	  else if (!dnsmasq_cluster_enabled() && opt && address_available(context, addr, tagif_netid) && !lease_find_by_addr(addr) &&
 		   !config_find_by_address(daemon->dhcp_conf, addr) && do_icmp_ping(now, addr, 0, loopback))
 	    mess->yiaddr = addr;
 	  else if (emac_len == 0)
@@ -1381,6 +1390,8 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
       log_packet("DHCPOFFER" , &mess->yiaddr, emac, emac_len, iface_name, NULL, NULL, mess->xid);
       
       time = calc_time(context, config, option_find(mess, sz, OPTION_LEASE_TIME, 4));
+      if (!dnsmasq_cluster_claim(mess->yiaddr, mess->chaddr, mess->hlen, mess->htype,
+                                clid, clid_len, offer_hostname, 120, now, 0)) return 0;
       clear_packet(mess, end);
       option_put(mess, end, OPTION_MESSAGE_TYPE, 1, DHCPOFFER);
       option_put(mess, end, OPTION_SERVER_IDENTIFIER, INADDRSZ, ntohl(server_id(context, override, fallback).s_addr));
@@ -1494,6 +1505,11 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
       log_packet("DHCPREQUEST", &mess->yiaddr, emac, emac_len, iface_name, NULL, NULL, mess->xid);
       
     rapid_commit:
+      /* An authoritative peer must not NAK the other node's clients when
+         it sees their selecting/rebinding requests on the shared network. */
+      if (!dnsmasq_cluster_owned(mess->yiaddr)) return 0;
+      if (!message && !dnsmasq_cluster_claim(mess->yiaddr, mess->chaddr, mess->hlen, mess->htype,
+                                            clid, clid_len, NULL, 120, now, 0)) return 0;
       if (!message)
 	{
 	  struct dhcp_config *addr_config;
@@ -1739,6 +1755,9 @@ size_t dhcp_reply(struct dhcp_context *context, char *iface_name, int int_index,
 	  else
 	    override = lease->override;
 
+          if (!dnsmasq_cluster_claim(lease->addr, lease->hwaddr, lease->hwaddr_len, lease->hwaddr_type,
+                                    lease->clid, lease->clid_len, lease->fqdn ? lease->fqdn : lease->hostname,
+                                    time, now, 1)) return 0;
 	  daemon->metrics[METRIC_DHCPACK]++;
 	  log_packet("DHCPACK", &mess->yiaddr, emac, emac_len, iface_name, hostname, NULL, mess->xid);  
 

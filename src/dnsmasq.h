@@ -1179,6 +1179,9 @@ extern struct daemon {
      in option.c */
 
   unsigned int options[OPTION_SIZE];
+  char *cluster_role, *cluster_listen, *cluster_peer, *cluster_state;
+  char *cluster_config, *cluster_secret, *cluster_dns_file, *cluster_bootstrap;
+  int cluster_override;
   struct resolvc default_resolv, *resolv_files;
   time_t last_resolv;
   char *servers_file;
@@ -1647,6 +1650,28 @@ int address_allocate(struct dhcp_context *context,
 void dhcp_read_ethers(void);
 struct dhcp_config *config_find_by_address(struct dhcp_config *configs, struct in_addr addr);
 char *host_from_dns(struct in_addr addr);
+#endif
+
+/* cluster-dnsmasq.c */
+void dnsmasq_cluster_prepare(int testmode);
+void dnsmasq_cluster_init(time_t now);
+void dnsmasq_cluster_tick(time_t now);
+void dnsmasq_cluster_cache(time_t now);
+int dnsmasq_cluster_enabled(void);
+int dnsmasq_cluster_fd(int which);
+int dnsmasq_cluster_secondary(void);
+int dnsmasq_cluster_owned(struct in_addr addr);
+int dnsmasq_cluster_available(struct in_addr addr, time_t now);
+#ifdef HAVE_DHCP
+int dnsmasq_cluster_claim(struct in_addr addr, const unsigned char *hw, int hwlen, int hwtype,
+                         const unsigned char *clid, int clidlen, const char *name,
+                         unsigned int duration, time_t now, int commit);
+void dnsmasq_cluster_release(struct dhcp_lease *lease, time_t now);
+int dnsmasq_cluster_offer(struct dhcp_context *context, struct dhcp_netid *tags,
+                         const unsigned char *hw, int hwlen, int hwtype,
+                         const unsigned char *clid, int clidlen, time_t now, struct in_addr *addr);
+void dnsmasq_cluster_decline(struct in_addr addr, const unsigned char *hw, int hwlen, int hwtype,
+                            const unsigned char *clid, int clidlen, time_t now);
 #endif
 
 /* lease.c */

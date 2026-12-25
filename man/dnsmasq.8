@@ -2857,6 +2857,50 @@ or an additional hosts file. The list can be very long,
 dnsmasq has been tested successfully with one million names. That size
 file needs a 1GHz processor and about 60Mb of RAM.
 
+.SH CLUSTERING
+Native two-node clustering is available when built with
+.BR COPTS=-DHAVE_CLUSTER .
+It supports Linux, DHCPv4 and replicated A/AAAA records.
+.TP
+.B --cluster-role=primary|secondary
+Select the local role. The primary owns the shared service configuration.
+.TP
+.B --cluster-listen=<IPv4:port>
+Bind the native cluster control listener to an explicit local IPv4 address.
+.TP
+.B --cluster-peer=<IPv4:port>
+Identify the other node. Use a protected private control link: this protocol
+does not encrypt configuration or its shared control token.
+.TP
+.B --cluster-secret=<token>
+Set the same 64-character control token on both nodes.
+.TP
+.B --cluster-state=<absolute-path>
+Set the durable ownership, lease and DNS state file. Its directory must be
+writable by the dnsmasq runtime user. Do not remove it on an active scope.
+.TP
+.B --cluster-config=<absolute-path>
+Set the primary-owned shared service configuration file, cached on the
+secondary. General configuration changes request a service-manager restart
+with exit status 75. Configure automatic restart on failure. Live scope
+resizing is not supported.
+.TP
+.B --cluster-dns-file=<absolute-path>
+Read local live DNS updates, one address and one name per line. Updates and
+deletions are replicated. Conflicts use timestamps and deterministic ties.
+Node clocks should be synchronized.
+.TP
+.B --split-brain-override
+On a primary, bypass peer allocation checks and use all address space until
+the secondary rejoins and adopts its state. On a secondary, promote using
+the known synchronized configuration and clear its peer. Prevent the other
+node from serving DHCP before using this administrative override.
+.PP
+Primary allocation is ascending; secondary allocation is descending.
+During a partition each node uses its agreed half of the remaining free
+addresses. Existing leases and uncertain reservations remain protected.
+See CLUSTERING.md in the source distribution for setup, recovery, limits
+and the C test suite.
 .SH INTERNATIONALISATION
 Dnsmasq can be compiled to support internationalisation. To do this,
 the make targets "all-i18n" and "install-i18n" should be used instead of

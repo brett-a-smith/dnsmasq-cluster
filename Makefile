@@ -81,16 +81,16 @@ objs = cache.o rfc1035.o util.o option.o forward.o network.o \
        dhcp-common.o outpacket.o radv.o slaac.o auth.o ipset.o pattern.o \
        domain.o dnssec.o blockdata.o tables.o loop.o inotify.o \
        poll.o rrfilter.o edns0.o arp.o crypto.o dump.o ubus.o \
-       metrics.o domain-match.o nftset.o landlock.o
+       metrics.o domain-match.o nftset.o landlock.o cluster.o cluster-dnsmasq.o
 
 hdrs = dnsmasq.h config.h dhcp-protocol.h dhcp6-protocol.h \
-       dns-protocol.h radv-protocol.h ip6addr.h metrics.h
+       dns-protocol.h radv-protocol.h ip6addr.h metrics.h cluster.h
 
 all : $(BUILDDIR)
 	@cd $(BUILDDIR) && $(MAKE) \
  top="$(top)" \
- build_cflags="$(version) $(dbus_cflags) $(idn2_cflags) $(idn_cflags) $(ct_cflags) $(lua_cflags) $(nettle_cflags) $(nft_cflags)" \
- build_libs="$(dbus_libs) $(idn2_libs) $(idn_libs) $(ct_libs) $(lua_libs) $(sunos_libs) $(nettle_libs) $(gmp_libs) $(ubus_libs) $(nft_libs)" \
+ build_cflags="$(if $(findstring -DHAVE_CLUSTER,$(COPTS)),-pthread) $(version) $(dbus_cflags) $(idn2_cflags) $(idn_cflags) $(ct_cflags) $(lua_cflags) $(nettle_cflags) $(nft_cflags)" \
+ build_libs="$(dbus_libs) $(idn2_libs) $(idn_libs) $(ct_libs) $(lua_libs) $(sunos_libs) $(nettle_libs) $(gmp_libs) $(ubus_libs) $(nft_libs) $(if $(findstring -DHAVE_CLUSTER,$(COPTS)),-pthread)" \
  -f $(top)/Makefile dnsmasq 
 
 mostly_clean :
@@ -99,6 +99,7 @@ mostly_clean :
 
 clean : mostly_clean
 	rm -f $(BUILDDIR)/dnsmasq_baseline
+	rm -f tests/cluster-test tests/cluster-daemon-test tests/cluster-dhcp-test tests/cluster-main.o
 	rm -f core */core
 	rm -f *~ contrib/*/*~ */*~
 
@@ -112,8 +113,8 @@ all-i18n : $(BUILDDIR)
 	@cd $(BUILDDIR) && $(MAKE) \
  top="$(top)" \
  i18n=-DLOCALEDIR=\'\"$(LOCALEDIR)\"\' \
- build_cflags="$(version) $(dbus_cflags) $(idn2_cflags) $(idn_cflags) $(ct_cflags) $(lua_cflags) $(nettle_cflags) $(nft_cflags)" \
- build_libs="$(dbus_libs) $(idn2_libs) $(idn_libs) $(ct_libs) $(lua_libs) $(sunos_libs) $(nettle_libs) $(gmp_libs) $(ubus_libs) $(nft_libs)"  \
+ build_cflags="$(if $(findstring -DHAVE_CLUSTER,$(COPTS)),-pthread) $(version) $(dbus_cflags) $(idn2_cflags) $(idn_cflags) $(ct_cflags) $(lua_cflags) $(nettle_cflags) $(nft_cflags)" \
+ build_libs="$(dbus_libs) $(idn2_libs) $(idn_libs) $(ct_libs) $(lua_libs) $(sunos_libs) $(nettle_libs) $(gmp_libs) $(ubus_libs) $(nft_libs) $(if $(findstring -DHAVE_CLUSTER,$(COPTS)),-pthread)"  \
  -f $(top)/Makefile dnsmasq
 	for f in `cd $(PO); echo *.po`; do \
 		cd $(top) && cd $(BUILDDIR) && $(MAKE) top="$(top)" -f $(top)/Makefile $${f%.po}.mo; \
@@ -176,3 +177,25 @@ dnsmasq.pot : $(objs:.o=.c) $(hdrs)
 	$(MSGMERGE) -o - $(top)/$(PO)/$*.po dnsmasq.pot | $(MSGFMT) -o $*.mo -
 
 .PHONY : all clean mostly_clean install install-common all-i18n install-i18n merge baseline bloatcheck
+
+.PHONY: test-cluster test-cluster-core test-cluster-daemon test-cluster-dhcp test-cluster-build
+test-cluster: test-cluster-core test-cluster-daemon test-cluster-dhcp
+
+test-cluster-core:
+	$(CC) $(CFLAGS) -Wextra -Werror -UNDEBUG -DHAVE_CLUSTER -DCLUSTER_TEST -pthread tests/cluster.c src/cluster.c -o tests/cluster-test
+	./tests/cluster-test
+	rm -f tests/cluster-test
+
+test-cluster-build:
+	$(MAKE) COPTS="$(COPTS) -DHAVE_CLUSTER" all
+
+test-cluster-daemon: test-cluster-build
+	$(CC) $(CFLAGS) -Wextra -Werror tests/cluster-daemon.c -o tests/cluster-daemon-test
+	./tests/cluster-daemon-test
+	rm -f tests/cluster-daemon-test
+
+test-cluster-dhcp: test-cluster-build
+	$(CC) $(CFLAGS) $(COPTS) -DHAVE_CLUSTER -pthread -DVERSION='"cluster-test"' -Dmain=dnsmasq_program_main -c $(SRC)/dnsmasq.c -o tests/cluster-main.o
+	$(CC) $(CFLAGS) $(COPTS) -Wextra -Werror -UNDEBUG -DHAVE_CLUSTER -pthread tests/cluster-dhcp.c tests/cluster-main.o $(addprefix $(BUILDDIR)/,$(filter-out dnsmasq.o,$(objs))) $(LIBS) -o tests/cluster-dhcp-test
+	./tests/cluster-dhcp-test
+	rm -f tests/cluster-dhcp-test tests/cluster-main.o

@@ -833,6 +833,8 @@ int address_allocate(struct dhcp_context *context,
   struct in_addr start, addr;
   struct dhcp_context *c, *d;
   int i, pass;
+  int clustered = dnsmasq_cluster_enabled();
+  int reverse = dnsmasq_cluster_secondary();
   unsigned int j; 
 
   /* hash hwaddr: use the SDBM hashing algorithm.  Seems to give good
@@ -843,7 +845,9 @@ int address_allocate(struct dhcp_context *context,
   /* j == 0 is marker */
   if (j == 0)
     j = 1;
-  
+
+  /* Cluster peers scan opposite ends of each configured range. */
+  if (clustered) j = 1;
   for (pass = 0; pass <= 1; pass++)
     for (c = context; c; c = c->current)
       if (c->flags & (CONTEXT_STATIC | CONTEXT_PROXY))
@@ -852,7 +856,9 @@ int address_allocate(struct dhcp_context *context,
 	continue;
       else
 	{
-	  if (option_bool(OPT_CONSEC_ADDR))
+          if (clustered)
+            start = reverse ? c->end : c->start;
+          else if (option_bool(OPT_CONSEC_ADDR))
 	    /* seed is largest extant lease addr in this context */
 	    start = lease_find_max_addr(c);
 	  else
@@ -875,6 +881,7 @@ int address_allocate(struct dhcp_context *context,
 	       in the class C range. See  KB281579. We therefore don't allocate these 
 	       addresses to avoid hard-to-diagnose problems. Thanks Bill. */	    
 	    if (!d &&
+                dnsmasq_cluster_available(addr, now) &&
 		!lease_find_by_addr(addr) && 
 		!config_find_by_address(daemon->dhcp_conf, addr) &&
 		(!IN_CLASSC(ntohl(addr.s_addr)) || 
@@ -910,10 +917,13 @@ int address_allocate(struct dhcp_context *context,
 		  }
 	      }
 	    
-	    addr.s_addr = htonl(ntohl(addr.s_addr) + 1);
-	    
-	    if (addr.s_addr == htonl(ntohl(c->end.s_addr) + 1))
-	      addr = c->start;
+            if (clustered && reverse)
+              addr.s_addr = addr.s_addr == c->start.s_addr ? c->end.s_addr : htonl(ntohl(addr.s_addr) - 1);
+            else
+              {
+                addr.s_addr = htonl(ntohl(addr.s_addr) + 1);
+                if (addr.s_addr == htonl(ntohl(c->end.s_addr) + 1)) addr = c->start;
+              }
 	    
 	  } while (addr.s_addr != start.s_addr);
 	}
